@@ -56,7 +56,7 @@ def fetch_traces_with_pagination(
     limit: Optional[int] = None
 ) -> List[dict]:
     """
-    Fetch traces from LangFuse with pagination.
+    Fetch complete traces from LangFuse with all observations.
 
     Args:
         client: LangFuse client instance
@@ -66,30 +66,31 @@ def fetch_traces_with_pagination(
         limit: Maximum number of traces to fetch (None for all)
 
     Returns:
-        List of trace dictionaries
+        List of complete trace dictionaries with all observations
     """
-    all_traces = []
+    trace_ids = []
     page = 1
     page_size = 50
     max_retries = 4
 
-    click.echo(f"\nFetching traces from {environment} environment...")
+    click.echo(f"\nFetching trace IDs from {environment} environment...")
     click.echo(f"Date range: {from_date.isoformat()} to {to_date.isoformat()}")
 
+    # Step 1: Fetch trace IDs using list API with date filters
     while True:
         # Check if we've reached the limit
-        if limit and len(all_traces) >= limit:
+        if limit and len(trace_ids) >= limit:
             click.echo(f"✓ Reached limit of {limit} traces")
             break
 
         # Retry logic for rate limiting
         for retry in range(max_retries):
             try:
-                # Fetch traces using LangFuse SDK v3 API
+                # Fetch trace summaries using LangFuse SDK v3 API
+                # Note: environment filtering via metadata needs to be done after fetching
                 traces_response = client.api.trace.list(
                     from_timestamp=from_date,
                     to_timestamp=to_date,
-                    environment=[environment] if environment else None,
                     limit=page_size,
                     page=page
                 )
@@ -112,16 +113,11 @@ def fetch_traces_with_pagination(
             click.echo("✓ No more traces to fetch")
             break
 
-        # Convert traces to dictionaries
+        # Collect trace IDs
         for trace in page_traces:
-            if hasattr(trace, 'dict'):
-                all_traces.append(trace.dict())
-            elif hasattr(trace, '__dict__'):
-                all_traces.append(trace.__dict__)
-            else:
-                all_traces.append(dict(trace))
+            trace_ids.append(trace.id if hasattr(trace, 'id') else trace['id'])
 
-        click.echo(f"  Fetched page {page}: {len(page_traces)} traces (total: {len(all_traces)})")
+        click.echo(f"  Fetched page {page}: {len(page_traces)} trace IDs (total: {len(trace_ids)})")
 
         # Check if we got fewer traces than page_size (last page)
         if len(page_traces) < page_size:
@@ -130,15 +126,153 @@ def fetch_traces_with_pagination(
 
         page += 1
 
-    return all_traces
+    if not trace_ids:
+        return []
+
+    # Step 2: Fetch complete trace details with all observations
+    click.echo(f"\nFetching complete details for {len(trace_ids)} traces...")
+    complete_traces = []
+
+    for idx, trace_id in enumerate(trace_ids, 1):
+        # Retry logic for each trace
+        for retry in range(max_retries):
+            try:
+                # Fetch complete trace with ALL observations
+                complete_trace = client.api.trace.get(trace_id)
+
+                # Convert to dictionary
+                if hasattr(complete_trace, 'dict'):
+                    trace_dict = complete_trace.dict()
+                elif hasattr(complete_trace, '__dict__'):
+                    trace_dict = complete_trace.__dict__
+                else:
+                    trace_dict = dict(complete_trace)
+
+                # Filter by environment if metadata exists
+                if environment:
+                    trace_metadata = trace_dict.get('metadata', {})
+                    if isinstance(trace_metadata, dict):
+                        trace_env = trace_metadata.get('environment')
+                        if trace_env and trace_env != environment:
+                            # Skip this trace - doesn't match environment
+                            break
+
+                complete_traces.append(trace_dict)
+
+                # Progress indicator
+                if idx % 10 == 0 or idx == len(trace_ids):
+                    click.echo(f"  Progress: {idx}/{len(trace_ids)} traces fetched ({len(complete_traces)} matched environment)")
+
+                break
+
+            except Exception as e:
+                if "429" in str(e) and retry < max_retries - 1:
+                    sleep_time = 2 ** retry
+                    click.echo(f"⚠ Rate limited on trace {idx}. Retrying in {sleep_time}s...")
+                    time.sleep(sleep_time)
+                else:
+                    click.echo(f"⚠ Error fetching trace {trace_id}: {e}")
+                    break
+
+        # Small delay to avoid overwhelming API
+        if idx % 20 == 0:
+            time.sleep(0.5)
+
+    return complete_traces
 
 
-def export_to_json(traces: List[dict], filename: str) -> None:
-    """Export traces to JSON file."""
+def calculate_trace_statistics(traces: List[dict]) -> dict:
+    """Calculate summary statistics from traces."""
+    total_observations = 0
+    total_cost_usd = 0.0
+    total_input_tokens = 0
+    total_output_tokens = 0
+    observation_types = {}
+    model_usage = {}
+
+    for trace in traces:
+        observations = trace.get('observations', [])
+        total_observations += len(observations)
+
+        for obs in observations:
+            # Count observation types
+            obs_type = obs.get('type', 'UNKNOWN')
+            observation_types[obs_type] = observation_types.get(obs_type, 0) + 1
+
+            # Sum costs
+            cost = obs.get('calculatedTotalCost') or obs.get('calculated_total_cost')
+            if cost:
+                try:
+                    total_cost_usd += float(cost)
+                except (ValueError, TypeError):
+                    pass
+
+            # Sum tokens
+            usage = obs.get('usage', {})
+            if usage:
+                total_input_tokens += usage.get('input', 0) or usage.get('promptTokens', 0) or 0
+                total_output_tokens += usage.get('output', 0) or usage.get('completionTokens', 0) or 0
+
+            # Track model usage
+            model = obs.get('model')
+            if model:
+                if model not in model_usage:
+                    model_usage[model] = {'count': 0, 'total_cost': 0.0}
+                model_usage[model]['count'] += 1
+                if cost:
+                    try:
+                        model_usage[model]['total_cost'] += float(cost)
+                    except (ValueError, TypeError):
+                        pass
+
+    return {
+        'total_traces': len(traces),
+        'total_observations': total_observations,
+        'observation_types': observation_types,
+        'total_cost_usd': round(total_cost_usd, 4),
+        'total_tokens': {
+            'input': total_input_tokens,
+            'output': total_output_tokens,
+            'total': total_input_tokens + total_output_tokens
+        },
+        'model_usage': model_usage
+    }
+
+
+def export_to_json(traces: List[dict], filename: str, environment: str, from_date: datetime, to_date: datetime) -> None:
+    """Export traces to JSON file with metadata and statistics."""
+    # Calculate statistics
+    statistics = calculate_trace_statistics(traces)
+
+    # Build export data with metadata
+    export_data = {
+        'export_metadata': {
+            'export_date': datetime.now().isoformat(),
+            'environment': environment,
+            'date_range': {
+                'from': from_date.isoformat(),
+                'to': to_date.isoformat()
+            },
+            'statistics': statistics
+        },
+        'traces': traces
+    }
+
     filepath = OUTPUT_DIR / filename
     with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(traces, f, indent=2, default=str)
+        json.dump(export_data, f, indent=2, default=str)
+
     click.echo(f"✓ Exported to JSON: {filepath}")
+    click.echo(f"\n  Summary Statistics:")
+    click.echo(f"  - Total traces: {statistics['total_traces']}")
+    click.echo(f"  - Total observations: {statistics['total_observations']}")
+    click.echo(f"  - Observation types: {statistics['observation_types']}")
+    click.echo(f"  - Total cost: ${statistics['total_cost_usd']:.4f} USD")
+    click.echo(f"  - Total tokens: {statistics['total_tokens']['total']:,} (input: {statistics['total_tokens']['input']:,}, output: {statistics['total_tokens']['output']:,})")
+    if statistics['model_usage']:
+        click.echo(f"  - Models used: {len(statistics['model_usage'])}")
+        for model, usage in sorted(statistics['model_usage'].items(), key=lambda x: x[1]['total_cost'], reverse=True)[:5]:
+            click.echo(f"    • {model}: {usage['count']} calls, ${usage['total_cost']:.4f}")
 
 
 def export_to_csv(traces: List[dict], filename: str) -> None:
@@ -245,7 +379,7 @@ def main(environment: str, from_date: datetime, to_date: datetime, output_format
 
         if output_format in ['json', 'both']:
             json_filename = generate_filename(environment, from_date, to_date, 'json')
-            export_to_json(traces, json_filename)
+            export_to_json(traces, json_filename, environment, from_date, to_date)
 
         if output_format in ['csv', 'both']:
             csv_filename = generate_filename(environment, from_date, to_date, 'csv')
