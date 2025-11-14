@@ -30,17 +30,17 @@ Edit `.env` and add your LangFuse credentials:
 Export traces with environment and date range filtering:
 
 ```bash
-# Export production traces for January 2025
-python main.py --env production --from 2025-01-01 --to 2025-01-31
+# Export production traces for November 2025
+uv run python main.py --env production --from 2025-11-14 --to 2025-11-15
 
 # Export staging traces to CSV
-python main.py --env staging --from 2025-01-01 --to 2025-01-14 --format csv
+uv run python main.py --env staging --from 2025-11-14 --to 2025-11-15 --format csv
 
 # Export to both JSON and CSV formats
-python main.py --env production --from 2025-01-01 --to 2025-01-31 --format both
+uv run python main.py --env production --from 2025-11-14 --to 2025-11-15 --format both
 
 # Limit the number of traces
-python main.py --env production --from 2025-01-01 --to 2025-01-31 --limit 1000
+uv run python main.py --env production --from 2025-11-14 --to 2025-11-15 --limit 1000
 ```
 
 ### CLI Parameters
@@ -53,7 +53,7 @@ python main.py --env production --from 2025-01-01 --to 2025-01-31 --limit 1000
 
 ### Get Help
 ```bash
-python main.py --help
+uv run python main.py --help
 ```
 
 ## Output
@@ -61,8 +61,8 @@ python main.py --help
 Exported traces are saved in the `output/` directory with timestamped filenames:
 ```
 output/
-├── traces_production_2025-01-01_to_2025-01-31_20250114_143022.json
-└── traces_production_2025-01-01_to_2025-01-31_20250114_143022.csv
+├── traces_production_2025-11-14_to_2025-11-15_20251114_143022.json
+└── traces_production_2025-11-14_to_2025-11-15_20251114_143022.csv
 ```
 
 ## Project Structure
@@ -150,11 +150,11 @@ Each export includes:
 ```json
 {
   "export_metadata": {
-    "export_date": "2025-01-14T14:30:22.123456",
+    "export_date": "2025-11-14T14:30:22.123456",
     "environment": "production",
     "date_range": {
-      "from": "2025-01-01T00:00:00",
-      "to": "2025-01-31T23:59:59"
+      "from": "2025-11-14T00:00:00",
+      "to": "2025-11-15T23:59:59"
     },
     "statistics": {
       "total_traces": 150,
