@@ -33,11 +33,8 @@ Export traces with environment and date range filtering:
 # Export production traces for November 2025
 uv run python main.py --env production --from 2025-11-14 --to 2025-11-15
 
-# Export staging traces to CSV
-uv run python main.py --env staging --from 2025-11-14 --to 2025-11-15 --format csv
-
-# Export to both JSON and CSV formats
-uv run python main.py --env production --from 2025-11-14 --to 2025-11-15 --format both
+# Export staging traces
+uv run python main.py --env staging --from 2025-11-14 --to 2025-11-15
 
 # Limit the number of traces
 uv run python main.py --env production --from 2025-11-14 --to 2025-11-15 --limit 1000
@@ -48,7 +45,7 @@ uv run python main.py --env production --from 2025-11-14 --to 2025-11-15 --limit
 - `--env` / `--environment` (required): Environment to filter traces (e.g., production, staging, development)
 - `--from` (required): Start date for filtering (format: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)
 - `--to` (required): End date for filtering (format: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)
-- `--format` (optional): Output format - json, csv, or both (default: json)
+- `--format` (optional): Output format - json (default: json)
 - `--limit` (optional): Maximum number of traces to fetch (default: no limit)
 
 ### Get Help
@@ -61,8 +58,7 @@ uv run python main.py --help
 Exported traces are saved in the `output/` directory with timestamped filenames:
 ```
 output/
-├── traces_production_2025-11-14_to_2025-11-15_20251114_143022.json
-└── traces_production_2025-11-14_to_2025-11-15_20251114_143022.csv
+└── traces_production_2025-11-14_to_2025-11-15_20251114_143022.json
 ```
 
 ## Project Structure
@@ -87,7 +83,7 @@ uv remove <package>  # Remove a dependency
 - **Complete Trace Export**: Exports full trace data including ALL nested observations (generations, spans, events, tool calls, etc.)
 - **Environment Filtering**: Filter traces by environment in metadata (production, staging, etc.)
 - **Date Range Filtering**: Export traces within specific date ranges
-- **Multiple Export Formats**: Export to JSON, CSV, or both
+- **JSON Export**: Export traces to JSON format with complete metadata
 - **Comprehensive Data**: Includes LLM calls, model usage, costs, tokens, prompts, completions, and tool calls
 - **Multi-turn Conversations**: Preserves conversation hierarchy via parent-child observation relationships
 - **Automatic Pagination**: Handles large datasets with automatic pagination
